@@ -1,0 +1,64 @@
+package com.ollama.webapplication.service;
+
+import java.time.LocalDateTime;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
+
+import com.ollama.webapplication.model.ChatMessage;
+import com.ollama.webapplication.model.OllamaRequest;
+import com.ollama.webapplication.model.OllamaResponse;
+import com.ollama.webapplication.repo.ChatMessageRepo;
+
+@Service
+public class OllamaChatService {
+
+	@Autowired
+	private RestTemplate restTemplate;
+
+	@Autowired
+	private ChatMessageRepo repo;
+
+	private final String OLLAMA_URL = "http://localhost:11434/api/generate";
+
+	// ✅ Primary + fallback models
+	private final String PRIMARY_MODEL = "phi3:mini";
+	private final String FALLBACK_MODEL = "tinyllama";
+
+	public String chat(String message) {
+
+		String replyMessage;
+
+		try {
+			replyMessage = callOllama(PRIMARY_MODEL, message);
+		} catch (Exception e) {
+			System.out.println("Primary model failed, switching to fallback...");
+			replyMessage = callOllama(FALLBACK_MODEL, message);
+		}
+
+		// Save to DB
+		ChatMessage chat = new ChatMessage(message, replyMessage, LocalDateTime.now());
+		repo.save(chat);
+
+		return replyMessage;
+	}
+
+	private String callOllama(String model, String message) {
+
+		OllamaRequest request = new OllamaRequest(model, message, false);
+
+		HttpHeaders headers = new HttpHeaders();
+		headers.setContentType(MediaType.APPLICATION_JSON);
+
+		HttpEntity<OllamaRequest> entity = new HttpEntity<>(request, headers);
+
+		ResponseEntity<OllamaResponse> response = restTemplate.postForEntity(OLLAMA_URL, entity, OllamaResponse.class);
+
+		return response.getBody().getResponse();
+	}
+}
